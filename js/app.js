@@ -117,13 +117,16 @@
     return [date, rel].filter(Boolean).join(" · ");
   }
 
-  let editingDue = false;
-  function dueEditor() {
-    return `<form class="due-form" id="dueForm">
-      <label for="dueInput">New due date</label>
-      <div class="due-row"><input type="date" id="dueInput" value="${esc(state.due)}" required>
-        <button class="btn small">Save</button><button type="button" class="btn small ghost" data-action="cancel-due">Cancel</button></div>
-      <p class="hint">Changed after an ultrasound? Enter the new date. Day 1, your current week and every Journey date update to match.</p>
+  let editingDates = false;
+  function datesEditor() {
+    const lmp = state.due ? iso(addDays(parseDate(state.due), -LMP_TO_DUE)) : state.lmp;
+    return `<form class="due-form" id="datesForm">
+      <div class="due-grid">
+        <label>Day 1 <span class="muted">(first day of last period)</span><input type="date" id="edLmp" value="${esc(lmp)}" required></label>
+        <label>Due date<input type="date" id="edDue" value="${esc(state.due)}" required></label>
+      </div>
+      <div class="due-row"><button class="btn small">Save</button><button type="button" class="btn small ghost" data-action="cancel-dates">Cancel</button></div>
+      <p class="hint">Change either one and the other follows (due = Day 1 + 280 days). Your week and every Journey date update when you save.</p>
     </form>`;
   }
   function heroCard() {
@@ -143,8 +146,8 @@
       return `<section class="card hero"><div class="big-emoji">${w ? w.emoji : "🌱"}</div><div>
         <div class="kicker">Week ${st.week}${st.day ? ` + ${st.day}d` : ""} · Trimester ${tri}</div>
         <h2>${esc(babyName())} is about the size of ${w ? `a ${esc(w.size)}` : "a tiny seed"}</h2>
-        <div class="stats"><span>Day <b>${st.gestDays + 1}</b> of 280</span>${left}<span>Due <b>${fmt(st.due)}</b> <button class="link-btn" data-action="edit-due">Change</button></span>${w && w.lengthCm ? `<span>~<b>${w.lengthCm} cm</b></span>` : ""}${w && w.weightG ? `<span>~<b>${w.weightG >= 1000 ? (w.weightG / 1000).toFixed(1) + " kg" : w.weightG + " g"}</b></span>` : ""}</div>
-        ${editingDue ? dueEditor() : ""}
+        <div class="stats"><span>Day <b>${st.gestDays + 1}</b> of 280</span>${left}<span>Day 1 <b>${fmt(addDays(st.due, -LMP_TO_DUE))}</b> <button class="link-btn" data-action="edit-dates" data-field="lmp">Change</button></span><span>Due <b>${fmt(st.due)}</b> <button class="link-btn" data-action="edit-dates" data-field="due">Change</button></span>${w && w.lengthCm ? `<span>~<b>${w.lengthCm} cm</b></span>` : ""}${w && w.weightG ? `<span>~<b>${w.weightG >= 1000 ? (w.weightG / 1000).toFixed(1) + " kg" : w.weightG + " g"}</b></span>` : ""}</div>
+        ${editingDates ? datesEditor() : ""}
         <div class="progress"><span style="width:${pct}%"></span></div>
         <p style="margin-top:.6rem"><button class="btn small ghost" data-goto="pregnancy" data-week="${clampWeek(st.week)}">See this week →</button></p></div></section>`;
     }
@@ -304,8 +307,8 @@
     const el = e.target.closest("button, [data-goto]"); if (!el) return;
     const d = el.dataset;
     if (d.action === "settings") return openSettings();
-    if (d.action === "edit-due") { editingDue = true; render(true); const i = $("#dueInput"); if (i) i.focus(); return; }
-    if (d.action === "cancel-due") { editingDue = false; return render(true); }
+    if (d.action === "edit-dates") { editingDates = true; render(true); const i = $(d.field === "lmp" ? "#edLmp" : "#edDue"); if (i) i.focus(); return; }
+    if (d.action === "cancel-dates") { editingDates = false; return render(true); }
     if (d.goto) {
       if (d.week) state.week = +d.week;
       if (d.stage) state.stage = d.stage;
@@ -322,12 +325,12 @@
     if (id) { if (e.target.checked) state.done[id] = true; else delete state.done[id]; save(); render(true); }
   });
   $("#app").addEventListener("submit", (e) => {
-    if (e.target.id === "dueForm") {
+    if (e.target.id === "datesForm") {
       e.preventDefault();
-      const d = parseDate($("#dueInput").value);
+      const d = parseDate($("#edDue").value);
       if (!d) return;
       setDue(iso(d));
-      editingDue = false;
+      editingDates = false;
       return render(true);
     }
     if (e.target.id !== "addForm") return;
@@ -339,6 +342,12 @@
     save(); render(true);
   });
   $("#app").addEventListener("input", (e) => {
+    if (e.target.id === "edLmp" || e.target.id === "edDue") {
+      const d = parseDate(e.target.value); if (!d) return;
+      if (e.target.id === "edLmp") $("#edDue").value = iso(addDays(d, LMP_TO_DUE));
+      else $("#edLmp").value = iso(addDays(d, -LMP_TO_DUE));
+      return;
+    }
     if (e.target.id !== "tipSearch") return;
     tipQuery = e.target.value;
     const pos = e.target.selectionStart;
