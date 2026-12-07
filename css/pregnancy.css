@@ -1,0 +1,15 @@
+/* Little Bird — calendar dates on the Pregnancy tab (trimester row, week dates, dated week strip). */
+.preg-tris { gap: .5rem 1rem; margin: 0 0 .75rem; }
+.preg-tris .tri { padding-left: .5rem; border-left: 3px solid var(--line); }
+.preg-tris .tri.t1 { border-left-color: var(--t1); }
+.preg-tris .tri.t2 { border-left-color: var(--t2); }
+.preg-tris .tri.t3 { border-left-color: var(--t3); }
+.preg-tris .tri.cur { color: var(--accent); font-weight: 700; }
+.preg-tris .tri.cur b { color: var(--accent); }
+.preg-nodates { margin: 0 0 .75rem; }
+.size-card .week-dates { font-weight: 600; margin-top: .2rem; }
+.week-strip.dated button {
+  width: 52px; height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1;
+}
+.week-strip.dated button small { font-size: .62rem; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.week-strip.dated button.sel small { color: inherit; opacity: .8; }
