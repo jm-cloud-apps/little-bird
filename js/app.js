@@ -117,6 +117,15 @@
     return [date, rel].filter(Boolean).join(" · ");
   }
 
+  let editingDue = false;
+  function dueEditor() {
+    return `<form class="due-form" id="dueForm">
+      <label for="dueInput">New due date</label>
+      <div class="due-row"><input type="date" id="dueInput" value="${esc(state.due)}" required>
+        <button class="btn small">Save</button><button type="button" class="btn small ghost" data-action="cancel-due">Cancel</button></div>
+      <p class="hint">Changed after an ultrasound? Enter the new date. Day 1, your current week and every Journey date update to match.</p>
+    </form>`;
+  }
   function heroCard() {
     const st = status();
     if (st.mode === "none") {
@@ -134,7 +143,8 @@
       return `<section class="card hero"><div class="big-emoji">${w ? w.emoji : "🌱"}</div><div>
         <div class="kicker">Week ${st.week}${st.day ? ` + ${st.day}d` : ""} · Trimester ${tri}</div>
         <h2>${esc(babyName())} is about the size of ${w ? `a ${esc(w.size)}` : "a tiny seed"}</h2>
-        <div class="stats"><span>Day <b>${st.gestDays + 1}</b> of 280</span>${left}<span>Due <b>${fmt(st.due)}</b></span>${w && w.lengthCm ? `<span>~<b>${w.lengthCm} cm</b></span>` : ""}${w && w.weightG ? `<span>~<b>${w.weightG >= 1000 ? (w.weightG / 1000).toFixed(1) + " kg" : w.weightG + " g"}</b></span>` : ""}</div>
+        <div class="stats"><span>Day <b>${st.gestDays + 1}</b> of 280</span>${left}<span>Due <b>${fmt(st.due)}</b> <button class="link-btn" data-action="edit-due">Change</button></span>${w && w.lengthCm ? `<span>~<b>${w.lengthCm} cm</b></span>` : ""}${w && w.weightG ? `<span>~<b>${w.weightG >= 1000 ? (w.weightG / 1000).toFixed(1) + " kg" : w.weightG + " g"}</b></span>` : ""}</div>
+        ${editingDue ? dueEditor() : ""}
         <div class="progress"><span style="width:${pct}%"></span></div>
         <p style="margin-top:.6rem"><button class="btn small ghost" data-goto="pregnancy" data-week="${clampWeek(st.week)}">See this week →</button></p></div></section>`;
     }
@@ -294,6 +304,8 @@
     const el = e.target.closest("button, [data-goto]"); if (!el) return;
     const d = el.dataset;
     if (d.action === "settings") return openSettings();
+    if (d.action === "edit-due") { editingDue = true; render(true); const i = $("#dueInput"); if (i) i.focus(); return; }
+    if (d.action === "cancel-due") { editingDue = false; return render(true); }
     if (d.goto) {
       if (d.week) state.week = +d.week;
       if (d.stage) state.stage = d.stage;
@@ -310,6 +322,14 @@
     if (id) { if (e.target.checked) state.done[id] = true; else delete state.done[id]; save(); render(true); }
   });
   $("#app").addEventListener("submit", (e) => {
+    if (e.target.id === "dueForm") {
+      e.preventDefault();
+      const d = parseDate($("#dueInput").value);
+      if (!d) return;
+      setDue(iso(d));
+      editingDue = false;
+      return render(true);
+    }
     if (e.target.id !== "addForm") return;
     e.preventDefault();
     const title = $("#addTitle").value.trim(), date = $("#addDate").value;
@@ -325,6 +345,14 @@
     render(true);
     const s = $("#tipSearch"); s.focus(); s.setSelectionRange(pos, pos);
   });
+
+  // Due date is the anchor; Day 1 always follows it (Day 1 = due - 280 days).
+  function setDue(dueIso) {
+    state.due = dueIso;
+    state.lmp = iso(addDays(parseDate(dueIso), -LMP_TO_DUE));
+    state.week = null;
+    save();
+  }
 
   // ---------- settings ----------
   const dlg = $("#settings");
