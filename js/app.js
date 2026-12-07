@@ -205,19 +205,49 @@
   }
 
   // ---------- pregnancy ----------
+  // Calendar dates for gestational weeks, anchored on the due date (same math as the hero card:
+  // week w = days [w*7, w*7+6] after Day 1, Day 1 = due − 280).
+  const TRIMESTERS = [[1, 1, 13], [2, 14, 27], [3, 28, 40]];
+  const dueDate = () => parseDate(state.due);
+  const weekStart = (w, due = dueDate()) => addDays(due, -LMP_TO_DUE + w * 7);
+  const weekEnd = (w, due = dueDate()) => addDays(due, -LMP_TO_DUE + w * 7 + 6);
+  // Range from the start of week a to the end of week b; week 1 starts on Day 1 itself.
+  const spanRange = (a, b, due = dueDate()) => fmtRange(a <= 1 ? addDays(due, -LMP_TO_DUE) : weekStart(a, due), weekEnd(b, due));
+  const shortDate = (d) => d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  function weekRel(w, due = dueDate()) {
+    const n = w - Math.floor(Math.round((today() - addDays(due, -LMP_TO_DUE)) / DAY) / 7);
+    if (n === 0) return "this week";
+    if (n === 1) return "next week";
+    if (n === -1) return "last week";
+    return n > 0 ? `in ${n} weeks` : `${-n} weeks ago`;
+  }
+  function pregnancyHeader(curWeek) {
+    const due = dueDate();
+    if (!due) return `<p class="hint preg-nodates">Set Day 1 or your due date to see your dates. <button class="link-btn" data-action="settings">Set dates</button></p>`;
+    const curTri = curWeek ? TRIMESTERS.find(([, a, b]) => curWeek >= a && curWeek <= b)[0] : null;
+    const tris = TRIMESTERS.map(([t, a, b]) => `<span class="tri t${t}${t === curTri ? " cur" : ""}">T${t} <b>${spanRange(a, b, due)}</b></span>`).join("");
+    return `<div class="stats preg-tris">${tris}<span class="tri-due">Due <b>${fmt(due)}</b></span></div>`;
+  }
   function renderPregnancy() {
     const st = status();
     const cur = st.mode === "pregnant" ? clampWeek(st.week) : null;
+    const due = dueDate();
     if (state.pView === "month") return pregnancyMonths(cur);
     const w = clampWeek(state.week || cur || 4);
     const d = weekData(w);
-    const strip = WEEKS.map((x) => `<button class="t${x.trimester}${x.week === w ? " sel" : ""}${x.week === cur ? " cur" : ""}" data-week="${x.week}">${x.week}</button>`).join("");
+    const strip = WEEKS.map((x) => {
+      const tip = due ? ` title="Week ${x.week} · ${fmtRange(weekStart(x.week, due), weekEnd(x.week, due))}"` : "";
+      const small = due ? `<small>${shortDate(weekStart(x.week, due))}</small>` : "";
+      return `<button class="t${x.trimester}${x.week === w ? " sel" : ""}${x.week === cur ? " cur" : ""}" data-week="${x.week}"${tip}>${x.week}${small}</button>`;
+    }).join("");
     if (!d) return `<section class="card"><p>Pregnancy data is loading…</p></section>`;
     const weight = d.weightG ? (d.weightG >= 1000 ? `${(d.weightG / 1000).toFixed(2)} kg` : `${d.weightG} g`) : "under 1 g";
-    return `${segPView()}
-      <div class="week-strip" id="weekStrip">${strip}</div>
+    const dates = due ? `<div class="week-dates">${fmtRange(weekStart(d.week, due), weekEnd(d.week, due))} <span class="muted">· ${weekRel(d.week, due)}</span></div>` : "";
+    return `${segPView()}${pregnancyHeader(cur)}
+      <div class="week-strip${due ? " dated" : ""}" id="weekStrip">${strip}</div>
       <section class="card size-card">
-        <div class="kicker muted">Week ${d.week} · Trimester ${d.trimester}${cur === d.week ? " · this week" : ""}</div>
+        <div class="kicker muted">Week ${d.week} · Trimester ${d.trimester}${cur === d.week && !due ? " · this week" : ""}</div>
+        ${dates}
         <div class="big">${d.emoji}</div>
         <div class="size-name">${esc(d.size)}</div>
         <div class="stats" style="justify-content:center"><span>Length <b>~${d.lengthCm} cm</b></span><span>Weight <b>~${weight}</b></span></div>
@@ -238,9 +268,14 @@
   }
   function pregnancyMonths(curWeek) {
     const curMonth = curWeek ? Math.min(9, Math.ceil((curWeek + 0.01) / 4.45)) : null;
-    return `${segPView()}${MONTHS.map((m) => `<section class="card"${m.month === curMonth ? ' style="border-color:var(--accent)"' : ""}>
-      <div class="kicker muted">Weeks ${esc(m.weeks)}${m.month === curMonth ? " · you are here" : ""}</div>
-      <h3>${esc(m.title)}</h3><p>${esc(m.summary)}</p>${list(m.highlights)}</section>`).join("")}`;
+    const due = dueDate();
+    return `${segPView()}${pregnancyHeader(curWeek)}${MONTHS.map((m) => {
+      const [a, b] = String(m.weeks).split("-").map(Number);
+      const range = due && a && b ? ` · ${spanRange(a, b, due)}` : "";
+      return `<section class="card"${m.month === curMonth ? ' style="border-color:var(--accent)"' : ""}>
+      <div class="kicker muted">Weeks ${esc(String(m.weeks).replace("-", "–"))}${range}${m.month === curMonth ? " · you are here" : ""}</div>
+      <h3>${esc(m.title)}</h3><p>${esc(m.summary)}</p>${list(m.highlights)}</section>`;
+    }).join("")}`;
   }
 
   // ---------- baby ----------
