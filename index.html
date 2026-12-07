@@ -28,8 +28,9 @@
     <form method="dialog" class="settings-form">
       <h2>Your details</h2>
       <label>Baby's name or nickname <input type="text" id="sName" placeholder="Little one" maxlength="40"></label>
+      <label>Day 1 <span class="muted">(first day of your last period)</span> <input type="date" id="sLmp"></label>
       <label>Due date <input type="date" id="sDue"></label>
-      <p class="hint">Don't know it? Add 280 days to the first day of your last period.</p>
+      <p class="hint">Enter either one and we'll work out the other (due date = Day 1 + 280 days). Every Journey date and window updates to match. If an ultrasound changes your due date, enter the new due date.</p>
       <label>Birth date <span class="muted">(once baby arrives)</span> <input type="date" id="sBirth"></label>
       <div class="row">
         <button value="cancel" class="btn ghost">Cancel</button>

@@ -14,7 +14,7 @@
   const list = (arr) => (arr && arr.length ? `<ul>${arr.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "");
 
   // ---------- state ----------
-  const defaults = { name: "", due: "", birth: "", done: {}, custom: [], filter: "upcoming", week: null, stage: null, pView: "week" };
+  const defaults = { name: "", lmp: "", due: "", birth: "", done: {}, custom: [], filter: "upcoming", week: null, stage: null, pView: "week" };
   let state;
   try { state = { ...defaults, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { state = { ...defaults }; }
   const save = () => localStorage.setItem(KEY, JSON.stringify(state));
@@ -22,7 +22,18 @@
   const parseDate = (s) => { if (!s) return null; const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
   const today = () => { const t = new Date(); return new Date(t.getFullYear(), t.getMonth(), t.getDate()); };
   const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const addMonths = (d, n) => { const r = new Date(d.getFullYear(), d.getMonth() + n, 1); r.setDate(Math.min(d.getDate(), new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate())); return r; };
   const fmt = (d) => d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  // Date range "Mar 3 – 31, 2027" / "Mar 3 – Apr 2, 2027" / "Dec 28, 2026 – Jan 9, 2027"
+  const fmtRange = (a, b) => {
+    if (a.getFullYear() !== b.getFullYear()) return `${fmt(a)} – ${fmt(b)}`;
+    const md = { month: "short", day: "numeric" };
+    const end = a.getMonth() === b.getMonth() ? b.getDate() : b.toLocaleDateString(undefined, md);
+    return `${a.toLocaleDateString(undefined, md)} – ${end}, ${b.getFullYear()}`;
+  };
+  // Day 1 = first day of the last menstrual period; due date is Day 1 + 280 days.
+  const LMP_TO_DUE = 280;
   const babyName = () => state.name.trim() || "Baby";
 
   // ---------- derived status ----------
@@ -63,10 +74,11 @@
   function journeyItems() {
     const due = parseDate(state.due), birth = parseDate(state.birth);
     const items = JOURNEY.map((j) => {
-      let date = null;
-      if (j.phase !== "pregnancy" && birth) date = addDays(birth, Math.round(j.offsetWeeks * 7));
-      else if (due) date = addDays(due, Math.round(j.offsetWeeks * 7));
-      return { ...j, date };
+      const base = (j.phase === "baby" || j.phase === "toddler") && birth ? birth : due;
+      if (!base) return { ...j, date: null, end: null };
+      // After birth, offsets of 9+ weeks are month/year milestones: use calendar months so birthdays land on the birthday.
+      const at = (w) => (w >= 9 ? addMonths(base, Math.round(w / 4.345)) : addDays(base, Math.round(w * 7)));
+      return j.range ? { ...j, date: at(j.range[0]), end: at(j.range[1]) } : { ...j, date: at(j.offsetWeeks), end: null };
     });
     for (const c of state.custom) items.push({ ...c, phase: "custom", emoji: "⭐", date: parseDate(c.date), offsetWeeks: offsetFor(c.date) });
     items.sort((a, b) => (a.date && b.date ? a.date - b.date : a.offsetWeeks - b.offsetWeeks));
@@ -76,15 +88,33 @@
     const due = parseDate(state.due), d = parseDate(dateStr);
     return due && d ? (d - due) / DAY / 7 : 0;
   }
+  // Relative age for a weeks-from-due/birth offset, e.g. "Week 26", "3 weeks old", "7 months old".
+  function relLabel(w) {
+    if (w < 0) return `${40 + w}`;
+    if (w < 1) { const d = Math.round(w * 7); return `${d} day${d === 1 ? "" : "s"} old`; }
+    if (w < 9) return `${Math.round(w)} week${Math.round(w) === 1 ? "" : "s"} old`;
+    const m = Math.round(w / 4.345);
+    return m < 24 ? `${m} months old` : `${Math.round(m / 12 * 2) / 2} years old`;
+  }
   function whenLabel(it) {
-    const w = it.offsetWeeks;
-    let rel;
-    if (it.phase === "custom") rel = "";
-    else if (w < 0) rel = `Pregnancy week ${Math.round(40 + w)}`;
-    else if (w === 0) rel = "Due date";
-    else if (w < 9) rel = `${Math.round(w)} week${Math.round(w) === 1 ? "" : "s"} old`;
-    else { const m = Math.round(w / 4.345); rel = m < 24 ? `${m} months old` : `${Math.round(m / 12 * 2) / 2} years old`; }
-    return [it.date ? fmt(it.date) : "", rel].filter(Boolean).join(" · ");
+    let rel = "";
+    if (it.phase !== "custom") {
+      if (it.id === "j-due-date") rel = "Full term: weeks 37–42";
+      else if (it.range) {
+        const [a, b] = it.range;
+        if (b <= 0) rel = `Weeks ${40 + a}–${40 + b}`;
+        else {
+          const ra = relLabel(a), rb = relLabel(b);
+          const [na, ua] = ra.split(/ (.+)/), [nb, ub] = rb.split(/ (.+)/);
+          const unit = (u) => u.replace(/s old$/, " old");
+          rel = unit(ua) === unit(ub) ? `${na}–${nb} ${ub}` : `${ra} – ${rb}`;
+        }
+      } else if (it.offsetWeeks < 0) rel = `Week ${40 + it.offsetWeeks}`;
+      else if (it.offsetWeeks === 0) rel = "Due date";
+      else rel = relLabel(it.offsetWeeks);
+    }
+    const date = it.date ? (it.end ? fmtRange(it.date, it.end) : fmt(it.date)) : "";
+    return [date, rel].filter(Boolean).join(" · ");
   }
 
   function heroCard() {
@@ -93,8 +123,8 @@
       return `<section class="card hero"><div class="big-emoji">🪺</div><div>
         <div class="kicker">Welcome</div>
         <h2>Let's build your journey</h2>
-        <p class="muted">Add your due date and Little Bird turns the plan below into real dates — appointments, scans, prep, and baby's first three years.</p>
-        <button class="btn" data-action="settings">Add due date</button></div></section>`;
+        <p class="muted">Enter Day 1 (the first day of your last period) or your due date, and Little Bird turns the plan below into real dates — appointments, scans, prep, and baby's first three years.</p>
+        <button class="btn" data-action="settings">Set Day 1</button></div></section>`;
     }
     if (st.mode === "pregnant") {
       const w = weekData(clampWeek(st.week));
@@ -104,7 +134,7 @@
       return `<section class="card hero"><div class="big-emoji">${w ? w.emoji : "🌱"}</div><div>
         <div class="kicker">Week ${st.week}${st.day ? ` + ${st.day}d` : ""} · Trimester ${tri}</div>
         <h2>${esc(babyName())} is about the size of ${w ? `a ${esc(w.size)}` : "a tiny seed"}</h2>
-        <div class="stats">${left}<span>Due <b>${fmt(st.due)}</b></span>${w && w.lengthCm ? `<span>~<b>${w.lengthCm} cm</b></span>` : ""}${w && w.weightG ? `<span>~<b>${w.weightG >= 1000 ? (w.weightG / 1000).toFixed(1) + " kg" : w.weightG + " g"}</b></span>` : ""}</div>
+        <div class="stats"><span>Day <b>${st.gestDays + 1}</b> of 280</span>${left}<span>Due <b>${fmt(st.due)}</b></span>${w && w.lengthCm ? `<span>~<b>${w.lengthCm} cm</b></span>` : ""}${w && w.weightG ? `<span>~<b>${w.weightG >= 1000 ? (w.weightG / 1000).toFixed(1) + " kg" : w.weightG + " g"}</b></span>` : ""}</div>
         <div class="progress"><span style="width:${pct}%"></span></div>
         <p style="margin-top:.6rem"><button class="btn small ghost" data-goto="pregnancy" data-week="${clampWeek(st.week)}">See this week →</button></p></div></section>`;
     }
@@ -123,7 +153,7 @@
     const f = state.filter;
     const shown = items.filter((it) => {
       if (f === "all") return true;
-      if (f === "upcoming") return !state.done[it.id] && (!it.date || it.date >= addDays(t, -14));
+      if (f === "upcoming") return !state.done[it.id] && (!it.date || (it.end || addDays(it.date, 14)) >= t);
       if (f === "done") return state.done[it.id];
       return it.phase === f || (f === "baby" && it.phase === "birth");
     });
@@ -131,8 +161,8 @@
     let nowPlaced = !parseDate(state.due);
     const rows = shown.map((it) => {
       let marker = "";
-      if (!nowPlaced && it.date && it.date >= t) { nowPlaced = true; marker = `<li class="now-marker">▼ You are here · ${fmt(t)}</li>`; }
-      const isNow = it.date && Math.abs(it.date - t) <= 7 * DAY && !state.done[it.id];
+      if (!nowPlaced && it.date && it.date > t) { nowPlaced = true; marker = `<li class="now-marker">▼ You are here · ${fmt(t)}</li>`; }
+      const isNow = !state.done[it.id] && it.date && (it.end ? it.date <= t && t <= it.end : Math.abs(it.date - t) <= 7 * DAY);
       return `${marker}<li class="tl-item${state.done[it.id] ? " done" : ""}${isNow ? " now" : ""}" data-phase="${it.phase}">
         <div class="tl-dot">${it.emoji || "•"}</div>
         <div class="tl-body">
@@ -299,13 +329,16 @@
   // ---------- settings ----------
   const dlg = $("#settings");
   function openSettings() {
-    $("#sName").value = state.name; $("#sDue").value = state.due; $("#sBirth").value = state.birth;
+    $("#sName").value = state.name; $("#sLmp").value = state.lmp || (state.due ? iso(addDays(parseDate(state.due), -LMP_TO_DUE)) : ""); $("#sDue").value = state.due; $("#sBirth").value = state.birth;
     dlg.showModal();
   }
   $("#settingsBtn").addEventListener("click", openSettings);
+  $("#sLmp").addEventListener("input", (e) => { const d = parseDate(e.target.value); if (d) $("#sDue").value = iso(addDays(d, LMP_TO_DUE)); });
+  $("#sDue").addEventListener("input", (e) => { const d = parseDate(e.target.value); if (d) $("#sLmp").value = iso(addDays(d, -LMP_TO_DUE)); });
   dlg.addEventListener("close", () => {
     if (dlg.returnValue !== "save") return;
-    state.name = $("#sName").value; state.due = $("#sDue").value; state.birth = $("#sBirth").value;
+    state.name = $("#sName").value; state.lmp = $("#sLmp").value; state.due = $("#sDue").value;
+    if (state.lmp && !state.due) state.due = iso(addDays(parseDate(state.lmp), LMP_TO_DUE)); state.birth = $("#sBirth").value;
     state.week = null; state.stage = null;
     if (state.birth && !state.due) state.due = state.birth;
     save(); render();
